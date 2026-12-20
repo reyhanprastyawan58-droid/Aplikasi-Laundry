@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laundry</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f4f6f9;color:#1f2933}
+main{max-width:60rem;margin:0 auto;padding:1rem}
+section{background:#fff;border:1px solid #d5dbe3;border-radius:8px;padding:1rem;margin-bottom:1rem}
+h2{margin:0 0 .5rem;font-size:1.1rem;color:#14467a}
+input,select,textarea,button{font:inherit;padding:.4rem .6rem;margin:.15rem 0;border:1px solid #8a94a3;border-radius:6px;max-width:100%}
+button{background:#14467a;color:#fff;border-color:#14467a;cursor:pointer}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.3rem;border-bottom:1px solid #d5dbe3;vertical-align:top}
+.pesan{color:#b42318;min-height:1.4em}.kilat{background:#fff4e5}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Aplikasi Laundry</h1>
+<section id="login"><h2>Masuk</h2>
+<form id="f-login"><input id="u" placeholder="Nama pengguna" required autocomplete="username">
+<input id="p" type="password" placeholder="Kata sandi" required autocomplete="current-password">
+<button>Masuk</button></form><p class="pesan" id="m-login"></p></section>
+
+<div id="app" hidden>
+<p><button id="keluar">Keluar</button></p>
+<section><h2>Pelanggan</h2>
+<input id="q" placeholder="Cari nama atau nomor HP"> <button id="cari">Cari</button>
+<div id="hasil-cari"></div>
+<details><summary>Tambah pelanggan baru</summary>
+<form id="f-plg"><input id="n" placeholder="Nama" required maxlength="100"><input id="hp" placeholder="Nomor HP (angka)" required pattern="[0-9]{9,15}">
+<input id="al" placeholder="Alamat" required maxlength="255"><button>Simpan</button></form></details>
+<p class="pesan" id="m-plg"></p>
+<div id="detail" hidden><h2 id="d-judul"></h2><p id="d-info"></p><table id="riwayat"></table></div></section>
+
+<section id="s-pesan" hidden><h2>Pesanan baru untuk <span id="p-nama"></span></h2>
+<form id="f-pesan"><input id="berat" type="number" step="0.1" min="0.1" max="100" placeholder="Berat (kg)" required>
+<select id="paket"><option value="reguler">Reguler</option><option value="kilat">Kilat</option></select><br>
+<textarea id="catatan" rows="3" cols="50" maxlength="1000" placeholder="Catatan cucian"></textarea><br>
+<button type="button" id="ai">Analisis catatan dengan AI</button>
+<select id="kategori"><option value="biasa">Biasa</option><option value="noda">Noda</option><option value="rawan_luntur">Rawan luntur</option></select>
+<p id="saran"></p><p class="pesan" id="m-ai"></p><button>Simpan pesanan</button></form>
+<p class="pesan" id="m-pesan"></p></section>
+
+<section><h2>Daftar kerja</h2><table id="kerja"></table></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+let pilih=null,saran='';
+async function api(r,body,qs=''){
+  const o=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+  const res=await fetch('api.php?r='+r+qs,o);const d=await res.json().catch(()=>({}));
+  if(res.status===401&&r!=='login')tampil(false);
+  if(!res.ok)throw new Error(d.galat||'Gagal.');return d;}
+function sel(e,t,x){const n=document.createElement(e);if(t!=null)n.textContent=t;return n;}
+function baris(t,isi,th){const tr=t.insertRow();isi.forEach(v=>{const c=document.createElement(th?'th':'td');
+  if(v instanceof Node)c.appendChild(v);else c.textContent=v;tr.appendChild(c);});return tr;}
+function tampil(masuk){$('login').hidden=masuk;$('app').hidden=!masuk;if(masuk)kerja();}
+async function pesan(id,fn){$(id).textContent='';try{await fn();}catch(e){$(id).textContent=e.message;}}
+
+$('f-login').onsubmit=e=>{e.preventDefault();pesan('m-login',async()=>{await api('login',{username:$('u').value,password:$('p').value});$('p').value='';tampil(true);});};
+$('keluar').onclick=async()=>{await api('logout',{}).catch(()=>{});tampil(false);};
+
+$('cari').onclick=()=>pesan('m-plg',async()=>{
+  const d=await api('customers',null,'&q='+encodeURIComponent($('q').value));const w=$('hasil-cari');w.replaceChildren();
+  if(!d.length)w.textContent='Tidak ada pelanggan.';
+  d.forEach(c=>{const b=sel('button',c.name+' - '+c.phone);b.onclick=()=>buka(c.id);w.appendChild(b);w.appendChild(document.createElement('br'));});});
+$('f-plg').onsubmit=e=>{e.preventDefault();pesan('m-plg',async()=>{
+  const r=await api('customers',{nama:$('n').value,hp:$('hp').value,alamat:$('al').value});e.target.reset();await buka(r.id);});};
+async function buka(id){const c=await api('customer',null,'&id='+id);pilih=c;
+  $('d-judul').textContent=c.name;$('d-info').textContent=c.phone+' | '+c.address;$('detail').hidden=false;
+  const t=$('riwayat');t.replaceChildren();baris(t,['Tanggal','Paket','Berat','Status'],true);
+  c.riwayat.forEach(o=>baris(t,[o.created_at,o.paket,o.weight_kg+' kg',o.status]));
+  $('p-nama').textContent=c.name;$('s-pesan').hidden=false;}
+
+$('ai').onclick=()=>{$('m-ai').textContent='';$('saran').textContent='';saran='';
+  pesan('m-ai',async()=>{const d=await api('ai',{catatan:$('catatan').value});
+    $('kategori').value=d.kategori;saran=d.saran;$('saran').textContent='Saran AI: '+d.saran+' (kategori bisa Anda ganti)';});};
+$('f-pesan').onsubmit=e=>{e.preventDefault();pesan('m-pesan',async()=>{
+  await api('orders',{pelanggan_id:pilih.id,berat:$('berat').value,paket:$('paket').value,catatan:$('catatan').value,kategori:$('kategori').value,saran});
+  e.target.reset();$('saran').textContent='';saran='';$('m-pesan').textContent='';await buka(pilih.id);await kerja();});};
+
+const NEXT={diterima:'dicuci',dicuci:'disetrika',disetrika:'siap',siap:'diambil'};
+async function ubah(r,body){try{await api(r,body);await kerja();if(pilih)await buka(pilih.id);}catch(e){alert(e.message);}}
+async function kerja(){const d=await api('orders').catch(()=>null);if(!d)return;const t=$('kerja');t.replaceChildren();
+  baris(t,['Pelanggan','Paket','Kg','Catatan','Kategori','Status','Aksi'],true);
+  d.forEach(o=>{
+    const k=sel('select');['biasa','noda','rawan_luntur'].forEach(v=>{const op=sel('option',v);op.value=v;k.appendChild(op);});
+    k.value=o.category;k.onchange=()=>ubah('order_category',{id:o.id,kategori:k.value});
+    const a=document.createElement('span');
+    const nb=sel('button','-> '+NEXT[o.status]);nb.onclick=()=>ubah('order_status',{id:o.id,status:NEXT[o.status]});
+    const bb=sel('button','Batal');bb.onclick=()=>{if(confirm('Batalkan pesanan ini?'))ubah('order_status',{id:o.id,status:'batal'});};
+    a.append(nb,' ',bb);
+    const cat=sel('div',(o.notes||'-')+(o.ai_tip?' | AI: '+o.ai_tip:''));
+    const tr=baris(t,[o.name+' ('+o.phone+') '+o.address,o.paket,o.weight_kg,cat,k,o.status,a]);
+    if(o.paket==='kilat')tr.className='kilat';});}
+api('orders').then(()=>tampil(true)).catch(()=>tampil(false));
+</script></body></html>
